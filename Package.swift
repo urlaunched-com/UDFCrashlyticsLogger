@@ -26,6 +26,13 @@ let package = Package(
                 .product(name: "UDF", package: "SwiftUI-UDF"),
                 .product(name: "FirebaseCrashlytics", package: "firebase-ios-sdk")
             ]
+        ),
+        .testTarget(
+            name: "UDFCrashlyticsLoggerTests",
+            dependencies: [
+                "UDFCrashlyticsLogger",
+                .product(name: "UDFSwiftTesting", package: "SwiftUI-UDF")
+            ]
         )
     ]
 )
