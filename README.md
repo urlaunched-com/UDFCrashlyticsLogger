@@ -8,7 +8,8 @@ UDFCrashlyticsLogger is a custom logger built for SwiftUI-UDF that sends logs an
 
 - **Firebase Crashlytics integration**: Automatically logs actions and errors to Firebase Crashlytics.
 - **Action filtering**: Ignore unnecessary actions like `UpdateFormField` to reduce log noise.
-- **Error handling**: Automatically logs detailed error information, including error codes and descriptions.
+- **Names only**: By default the name of an action is sent, never its values.
+- **Error handling**: Records errors as non-fatal errors with their codes.
 - **Memory warnings**: Special handling for memory warning actions (`Actions.ApplicationDidReceiveMemoryWarning`).
   
 ---
@@ -59,6 +60,52 @@ dependencies: [
     .package(url: "https://github.com/youarelaunched/UDFCrashlyticsLogger.git", from: "1.0.0")
 ]
 ```
+
+## Usage
+
+Add the logger to the store:
+
+```swift
+let store = EnvironmentStore(initial: AppState(), loggers: [.crashlytics])
+```
+
+### What is sent by default
+
+- **Actions**: only the name of the type, for example `DidLoadItem<User>`. The values of an action are not sent.
+- **Errors** (`Actions.Error`): the text `Actions.Error code 401`. The error is also recorded as a non-fatal error with this text, its code and the type of its `id`. The message, the `id` and the `meta` are not sent.
+- **Memory warnings**: the name of the action, and a non-fatal error with the code 101.
+- **Not sent**: silent actions, also when the silent action is an error, and form field updates (`UpdateFormField`).
+
+### Own descriptor and filters
+
+Pass an own `ActionDescriptor` to send more. Its text is also the description of the recorded error, so add only values that are safe to send.
+
+```swift
+struct AppActionDescriptor: ActionDescriptor {
+    func description(for action: LoggingAction) -> String {
+        switch action.value {
+        case let loadPage as Actions.LoadPage:
+            "LoadPage \(loadPage.pageNumber)"
+        default:
+            TypeNameActionDescriptor().description(for: action)
+        }
+    }
+}
+
+let store = EnvironmentStore(
+    initial: AppState(),
+    loggers: [
+        CrashlyticsLogger(
+            actionFilters: [.default, UpdateFormFieldActionFilter()],
+            actionDescriptor: AppActionDescriptor()
+        )
+    ]
+)
+```
+
+Own filters replace the default ones, so keep `.default` and `UpdateFormFieldActionFilter()` in the list if you need them.
+
+`StringDescribingActionDescriptor` of UDF sends an action with all its values. Do not use it when actions hold tokens or personal data.
 
 ## License
 
