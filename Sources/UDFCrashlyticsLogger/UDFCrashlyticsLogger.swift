@@ -7,7 +7,7 @@ import FirebaseCrashlytics
 /// This logger:
 /// - Filters out irrelevant actions, such as `UpdateFormField` and silent actions.
 /// - Sends only the name of an action by default, never its values.
-/// - Logs errors to Crashlytics as non-fatal errors with their codes and descriptions.
+/// - Logs errors to Crashlytics as non-fatal errors with their codes, descriptions and places in the source code.
 /// - Logs standard actions to Crashlytics as simple log entries.
 ///
 /// Usage Example:
@@ -57,7 +57,8 @@ public struct CrashlyticsLogger: ActionLogger {
     ///   - description: A string description of the action.
     ///
     /// This method handles the following cases:
-    /// - Logs `Actions.Error` with its code, the description and the type of the error ID to Crashlytics as an `NSError`.
+    /// - Logs `Actions.Error` with its code, the description, the type of the error ID and the file, function and line to Crashlytics as an `NSError`.
+    ///   An error with a message and no code has the code 0, and its file and function are in the domain.
     /// - Logs `Actions.ApplicationDidReceiveMemoryWarning` as an `NSError`.
     /// - Logs other actions as simple log entries to Crashlytics.
     public func log(_ action: LoggingAction, description: String) {
@@ -78,15 +79,23 @@ public struct CrashlyticsLogger: ActionLogger {
     func nonFatalError(for action: LoggingAction, description: String) -> NSError? {
         switch action.value {
         case let errorAction as Actions.Error:
+            // Only the name of the file, because its path has a user name of the build machine
+            let file = (action.fileName as NSString).lastPathComponent
+            
             // Prepare error information to log with Crashlytics
-            let userInfo = [
+            let userInfo: [String: Any] = [
                 NSLocalizedDescriptionKey: description,
-                "error_id": "\(type(of: errorAction.id.base))"
+                "error_id": "\(type(of: errorAction.id.base))",
+                "file": file,
+                "function": action.functionName,
+                "line": action.lineNumber
             ]
             
+            // Crashlytics groups errors by domain and code, so without an own code the place keeps different errors apart.
+            // The line is not in the domain, because it changes with every release
             return NSError(
-                domain: "Actions.Error",
-                code: errorAction.code,
+                domain: errorAction.ownCode == nil ? "Actions.Error.\(file).\(action.functionName)" : "Actions.Error",
+                code: errorAction.ownCode ?? 0,
                 userInfo: userInfo
             )
             
