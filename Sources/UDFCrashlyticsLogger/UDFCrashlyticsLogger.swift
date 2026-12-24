@@ -5,9 +5,10 @@ import FirebaseCrashlytics
 /// It logs actions to Firebase Crashlytics, with special handling for errors and memory warnings.
 ///
 /// This logger:
-/// - Filters out irrelevant actions, such as `UpdateFormField` actions.
+/// - Filters out irrelevant actions, such as `UpdateFormField` and silent actions.
+/// - Sends only the name of an action by default, never its values.
 /// - Logs every action to Crashlytics as a simple log entry, so the action log also includes errors and memory warnings.
-/// - Records errors to Crashlytics as non-fatal errors with detailed information, including error codes and descriptions.
+/// - Records errors to Crashlytics as non-fatal errors with their codes and descriptions.
 ///
 /// Usage Example:
 /// ```swift
@@ -30,20 +31,20 @@ import FirebaseCrashlytics
 /// You can also customize `CrashlyticsLogger` by providing custom filters or action descriptors.
 public struct CrashlyticsLogger: ActionLogger {
     
-    /// Filters applied to log actions. By default, it filters out `UpdateFormField` actions.
+    /// Filters applied to log actions. By default, it filters out silent and `UpdateFormField` actions and logs a binded action once.
     public var actionFilters: [ActionFilter]
     
-    /// Describes the logged action in string format. By default, it uses `StringDescribingActionDescriptor`.
+    /// Describes the logged action in string format. By default, it uses `TypeNameActionDescriptor`.
     public var actionDescriptor: ActionDescriptor
     
     /// Initializes a new `CrashlyticsLogger`.
     ///
     /// - Parameters:
-    ///   - actionFilters: An array of filters to apply to actions. Defaults to filtering out `UpdateFormField` actions.
-    ///   - actionDescriptor: A descriptor that formats actions as strings. Defaults to `StringDescribingActionDescriptor`.
+    ///   - actionFilters: An array of filters to apply to actions. Defaults to filtering out silent and `UpdateFormField` actions.
+    ///   - actionDescriptor: A descriptor that formats actions as strings. Defaults to `TypeNameActionDescriptor`.
     public init(
-        actionFilters: [ActionFilter] = [UpdateFormFieldActionFilter()],
-        actionDescriptor: ActionDescriptor = StringDescribingActionDescriptor()
+        actionFilters: [ActionFilter] = [.default, UpdateFormFieldActionFilter()],
+        actionDescriptor: ActionDescriptor = TypeNameActionDescriptor()
     ) {
         self.actionFilters = actionFilters
         self.actionDescriptor = actionDescriptor
@@ -56,7 +57,7 @@ public struct CrashlyticsLogger: ActionLogger {
     ///   - description: A string description of the action.
     ///
     /// Every action is first added to the Crashlytics action log. Then the following cases are also recorded as non-fatal errors:
-    /// - `Actions.Error` with the error ID and description, as an `NSError`.
+    /// - `Actions.Error` with its code, the description and the type of the error ID, as an `NSError`.
     /// - `Actions.ApplicationDidReceiveMemoryWarning`, as an `NSError`.
     public func log(_ action: LoggingAction, description: String) {
         // Log the action itself, including errors and memory warnings, so it is part of the action log
@@ -78,8 +79,8 @@ public struct CrashlyticsLogger: ActionLogger {
         case let errorAction as Actions.Error:
             // Prepare error information to log with Crashlytics
             let userInfo = [
-                NSLocalizedDescriptionKey: NSLocalizedString(description, comment: ""),
-                "error_id": errorAction.id
+                NSLocalizedDescriptionKey: description,
+                "error_id": "\(type(of: errorAction.id.base))"
             ]
             
             return NSError(
