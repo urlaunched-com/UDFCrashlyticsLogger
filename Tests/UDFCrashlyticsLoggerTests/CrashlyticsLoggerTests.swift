@@ -58,6 +58,84 @@ import UDFSwiftTesting
         #expect("\(error.userInfo)".contains("test-token") == false)
     }
 
+    @Test("An own code is recorded as it is, in the domain of all errors", arguments: [
+        (Actions.Error(id: "test-token"), -1001),
+        (Actions.Error(error: "test-token", id: "test-token", code: -1001), -1001),
+        (Actions.Error(error: "test-token", id: "test-token", code: 401), 401),
+        (Actions.Error(error: "test-token", id: "test-token", code: 0), 0),
+    ])
+    func ownCode(action: Actions.Error, code: Int) async throws {
+        let record = try #require(await record(action).first)
+
+        #expect(record.description == "Actions.Error code \(code)")
+        #expect(record.error?.domain == "Actions.Error")
+        #expect(record.error?.code == code)
+    }
+
+    @Test("An error without a code is recorded with the code 0 and its file and function in the domain")
+    func errorWithoutCode() async throws {
+        let action = Actions.Error(error: "test-token", id: "test-token")
+        let record = try #require(await record(action).first)
+
+        #expect(record.description == "Actions.Error without a code")
+        #expect(record.error?.domain == "Actions.Error.CrashlyticsLoggerTests.swift.errorWithoutCode()")
+        #expect(record.error?.code == 0)
+    }
+
+    @Test("Errors without a code are grouped by their place, not by their message")
+    func groupingWithoutCode() async throws {
+        func loadUser(error: String) async throws -> NSError {
+            try #require(await record(Actions.Error(error: error, id: "test-token")).first?.error)
+        }
+        func loadPosts(error: String) async throws -> NSError {
+            try #require(await record(Actions.Error(error: error, id: "test-token")).first?.error)
+        }
+
+        let error = try await loadUser(error: "no connection")
+        let samePlace = try await loadUser(error: "timed out")
+        let otherPlace = try await loadPosts(error: "no connection")
+
+        #expect(error.domain == samePlace.domain)
+        #expect(error.code == samePlace.code)
+        #expect(error.domain != otherPlace.domain)
+    }
+
+    @Test("The recorded error has its place and no values of the action", arguments: [
+        Actions.Error(error: "test-token", id: "test-token", code: 401, meta: ["token": "test-token"]),
+        Actions.Error(error: "test-token", id: "test-token", meta: ["token": "test-token"]),
+    ])
+    func recordedPlace(action: Actions.Error) async throws {
+        let line = #line + 1
+        let error = try #require(await record(action).first?.error)
+
+        #expect(error.userInfo["file"] as? String == "CrashlyticsLoggerTests.swift")
+        #expect(error.userInfo["function"] as? String == "recordedPlace(action:)")
+        #expect(error.userInfo["line"] as? Int == line)
+
+        let sentText = "\(error.domain) \(error.userInfo)"
+        #expect(sentText.contains("test-token") == false)
+        #expect(sentText.contains("/") == false)
+    }
+
+    @Test("An error of an effect is recorded with the place of the middleware")
+    func effectError() async throws {
+        let recordingLogger = RecordingLogger(logger: .crashlytics)
+        let store = EnvironmentStore(initial: AppState(), logger: recordingLogger)
+        store.subscribe(SignInMiddleware.self)
+
+        store.dispatch(DidSignIn(token: "test-token"))
+
+        let success = await waitForMainActorCondition { recordingLogger.records.contains { $0.error != nil } }
+        #expect(success)
+
+        let record = try #require(recordingLogger.records.last)
+        #expect(record.description == "Actions.Error without a code")
+        #expect(record.error?.domain == "Actions.Error.CrashlyticsLoggerTests.swift.reduce(_:for:)")
+        #expect(record.error?.code == 0)
+        #expect(record.error?.userInfo["file"] as? String == "CrashlyticsLoggerTests.swift")
+        #expect(record.error?.userInfo["function"] as? String == "reduce(_:for:)")
+    }
+
     @Test("A memory warning is recorded with its domain and code")
     func recordedMemoryWarning() async throws {
         let records = await record(Actions.ApplicationDidReceiveMemoryWarning())
@@ -132,11 +210,17 @@ import UDFSwiftTesting
 // MARK: - Help Methods
 private extension CrashlyticsLoggerTests {
     /// Dispatches the action to a real store and returns what the logger would send for it.
-    func record(_ action: some Action, by logger: ActionLogger = .crashlytics) async -> [RecordingLogger.Record] {
+    func record(
+        _ action: some Action,
+        by logger: ActionLogger = .crashlytics,
+        fileName: String = #file,
+        functionName: String = #function,
+        lineNumber: Int = #line
+    ) async -> [RecordingLogger.Record] {
         let recordingLogger = RecordingLogger(logger: logger)
         let store = EnvironmentStore(initial: AppState(), logger: recordingLogger)
 
-        store.dispatch(action)
+        store.dispatch(action, fileName: fileName, functionName: functionName, lineNumber: lineNumber)
         store.dispatch(Actions.UpdateFormField(keyPath: \TestForm.isFinished, value: true))
 
         let success = await waitForMainActorCondition { store.state.testForm.isFinished }
@@ -187,6 +271,20 @@ private struct User: Equatable, Sendable {
 
 private struct DidSignIn: Action {
     let token: String
+}
+
+private struct SignInError: Error {}
+
+private final class SignInMiddleware: Middleware<AppState>, @unchecked Sendable {
+    var environment: Void!
+
+    func reduce(_ action: some Action, for state: AppState) {
+        if action is DidSignIn {
+            execute(flowId: "test-token", cancellation: "signIn") { _ in
+                throw SignInError()
+            }
+        }
+    }
 }
 
 private struct TestForm: UDF.Form {
