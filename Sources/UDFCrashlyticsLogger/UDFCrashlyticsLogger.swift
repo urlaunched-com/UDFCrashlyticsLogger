@@ -60,6 +60,21 @@ public struct CrashlyticsLogger: ActionLogger {
     /// - Logs `Actions.ApplicationDidReceiveMemoryWarning` as an `NSError`.
     /// - Logs other actions as simple log entries to Crashlytics.
     public func log(_ action: LoggingAction, description: String) {
+        if let error = nonFatalError(for: action, description: description) {
+            Crashlytics.crashlytics().record(error: error)
+        } else {
+            // Log other actions as simple log entries
+            Crashlytics.crashlytics().log(description)
+        }
+    }
+    
+    /// Creates the error that is recorded for the given action.
+    ///
+    /// - Parameters:
+    ///   - action: The action to be logged.
+    ///   - description: A string description of the action.
+    /// - Returns: An `NSError` for errors and memory warnings, `nil` for every other action.
+    func nonFatalError(for action: LoggingAction, description: String) -> NSError? {
         switch action.value {
         case let errorAction as Actions.Error:
             // Prepare error information to log with Crashlytics
@@ -68,29 +83,22 @@ public struct CrashlyticsLogger: ActionLogger {
                 "error_id": errorAction.id
             ]
             
-            // Create an NSError for the error action and log it
-            let error = NSError(
+            return NSError(
                 domain: "Actions.Error",
                 code: errorAction.code,
                 userInfo: userInfo
             )
             
-            // Log the error to Firebase Crashlytics
-            Crashlytics.crashlytics().record(error: error)
-            
         case is Actions.ApplicationDidReceiveMemoryWarning:
             // Log memory warnings as NSError
-            let error = NSError(
+            return NSError(
                 domain: "Actions.ApplicationDidReceiveMemoryWarning",
                 code: 101,
                 userInfo: nil
             )
             
-            Crashlytics.crashlytics().record(error: error)
-            
         default:
-            // Log other actions as simple log entries
-            Crashlytics.crashlytics().log(description)
+            return nil
         }
     }
 }
