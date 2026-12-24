@@ -72,13 +72,13 @@ import UDFSwiftTesting
         #expect(record.error?.code == code)
     }
 
-    @Test("An error without a code is recorded with the code 0 and its file and function in the domain")
-    func errorWithoutCode() async throws {
-        let action = Actions.Error(error: "test-token", id: "test-token")
+    @Test("An error without a code is recorded with the code 0 and its file and function in the domain", arguments: ["test-token", ""])
+    func errorWithoutCode(message: String) async throws {
+        let action = Actions.Error(error: message, id: "test-token")
         let record = try #require(await record(action).first)
 
         #expect(record.description == "Actions.Error without a code")
-        #expect(record.error?.domain == "Actions.Error.CrashlyticsLoggerTests.swift.errorWithoutCode()")
+        #expect(record.error?.domain == "Actions.Error.CrashlyticsLoggerTests.swift.errorWithoutCode(message:)")
         #expect(record.error?.code == 0)
     }
 

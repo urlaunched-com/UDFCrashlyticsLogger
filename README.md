@@ -84,7 +84,7 @@ Crashlytics groups recorded errors by domain and code:
 | --- | --- | --- |
 | With a code | `Actions.Error` | The code of the error |
 | Without a message and a code | `Actions.Error` | -1001, the default of SwiftUI-UDF |
-| With a message, without a code | `Actions.Error.<file>.<function>`, for example `Actions.Error.UserMiddleware.swift.reduce(_:for:)` | 0 |
+| With a message (also an empty one), without a code | `Actions.Error.<file>.<function>`, for example `Actions.Error.UserMiddleware.swift.reduce(_:for:)` | 0 |
 
 SwiftUI-UDF takes the hash of the message as the code of an error without a code. This number is different at every launch, so it is not sent. The file and the function of the error are in the domain instead. For an error of an effect this is the place in the middleware, so the effects of one function are one issue, and the `line` shows which of them failed.
 
